@@ -1,6 +1,6 @@
 # WAiNK-IT
 
-**Status: planning / pre-MVP.** Private repo.
+**Status: working web app, not yet published.** Private repo.
 
 WAiNK-IT is a real-life car scanner app inspired by the WAiNK scanner in GTA VI,
 built for **Indian vehicles first**: point your phone at a parked car, hold
@@ -10,18 +10,52 @@ type (petrol/diesel/CNG/hybrid/electric), claimed ARAI mileage, variant
 used/resale prices, rarity tier — then add it to your personal
 garage/collection log.
 
+## Launch it from a link
+
+The app is a static website, so it opens in Safari on iPhone, Chrome on
+Android, or any modern browser with a camera. No install, account or key.
+It needs iOS 16.4 or newer. The first visit downloads about 85 MB; after that it works offline.
+
+To publish:
+
+1. Merge to `main`.
+2. Settings > Pages > Source: **GitHub Actions**. On a free GitHub plan this
+   needs a public repo; private repos need GitHub Pro or higher. Either way
+   **the site itself is public**, so read the name note below first.
+3. Actions > Web app > Run workflow. Later pushes to `main` publish themselves.
+
+The link will be `https://unxpected5000.github.io/WAiNK-IT/`. Because every
+URL is relative, `dist/` also works on any other HTTPS static host.
+
+## Develop
+
+Needs Node 22 or newer.
+
+```bash
+npm install
+npm test
+npm run build
+npx serve dist
+```
+
+Cameras work on `localhost` and HTTPS only. Use `npm run build`, not
+`expo start`: the models and worker are added by the build step.
+
 ## Name / IP note
 
 Title chosen by the owner: **WAiNK-IT** (repo: `waink-it`).
 WAiNK, GTA and all related names/art belong to Rockstar Games / Take-Two.
-For this **private repo / personal use** the WAiNK-IT title is fine, with
-original UI/art only. A **public release would need a rename** away from
-Rockstar's WAiNK (and no Rockstar art/UI/sounds ever). See `docs/RESEARCH.md`.
+On 2026-12-26 the owner chose to keep the title for the public link too. The
+look is inspired by the in-game app, but the logo, icons and code are original
+and the fonts (Barlow Condensed, Figtree) are openly licensed. The risk stays:
+Rockstar / Take-Two could object to the name or the resemblance and have the
+site taken down. Changing `expo.name` in `app.json` renames the app. An app
+store listing would still need a rename. See `docs/RESEARCH.md`.
 
 ## Core rules
 
 - **No API keys, no cloud AI.** Recognition runs 100% on-device
-  (pretrained model + OCR). No per-scan cost, works offline.
+  (pretrained model). No per-scan cost, works offline.
 - **No training required for the MVP.** We start from pretrained weights;
   optional fine-tuning later happens on free cloud GPUs (Colab/Kaggle),
   not on the dev laptop. See `docs/MODELS_AND_DATA.md`.
@@ -33,7 +67,9 @@ Rockstar's WAiNK (and no Rockstar art/UI/sounds ever). See `docs/RESEARCH.md`.
 
 ## Platforms
 
+- **Web (current):** one link for iOS, Android and desktop.
 - Developed on **Windows** (Claude Code + Expo/React Native, TypeScript).
+- Native builds, below, are optional later steps.
 - **Android**: buildable/testable locally on Windows for free.
 - **iOS**: UI testable free via Expo Go on iPhone; native dev builds /
   TestFlight need EAS cloud builds (Mac in the cloud) + Apple Developer

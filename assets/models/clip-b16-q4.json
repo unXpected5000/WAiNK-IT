@@ -1,0 +1,9 @@
+{
+  "bytes": 56966221,
+  "parts": [
+    "clip-b16-q4.onnx.part0",
+    "clip-b16-q4.onnx.part1",
+    "clip-b16-q4.onnx.part2",
+    "clip-b16-q4.onnx.part3"
+  ]
+}

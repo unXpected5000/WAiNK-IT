@@ -36,6 +36,23 @@ bundled JSON vehicle catalogue · no backend, no accounts in MVP.
 Recognition fusion: classifier top-k + badge OCR match + catalogue
 constraints → confidence → result card or top-3 picker.
 
+## Web app (done 2026-12-26)
+
+The owner asked for launch-by-link on any camera device, so the web version
+covers most of M1 to M4 without native builds:
+
+- [x] Live camera, hold to scan, result card, garage, tiers, streaks, backup
+- [x] On-device recognition of 331 Indian-market models, no training
+- [x] Plate and face blur before saving, plus tap to blur
+- [x] Prices, on-road and used estimates, fuel, mileage, variants, tags
+- [x] Accuracy measured on public photos (`assets/models/MODEL_CARD.md`)
+- [ ] Tested on a real iPhone
+- [ ] Accuracy measured on the owner's own street photos
+- [ ] Name decision, then publish
+- [ ] Check hand-written sale years in `src/data/manual.json`
+
+The phases below describe the original native plan.
+
 ## Phases
 
 ### M0 — Repo + research + plan ✅ (this commit)

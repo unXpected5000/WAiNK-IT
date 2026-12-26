@@ -123,7 +123,57 @@ export function refineOutline(p: Float32Array, light: Float32Array, n: number): 
   const a = mI.map((m, i) => (mIP[i]! - m * mP[i]!) / (mII[i]! - m * m + eps));
   const b = mP.map((m, i) => m - a[i]! * mI[i]!);
   const mA = boxBlur(a, n, r), mB = boxBlur(b, n, r);
-  return Uint8Array.from(p, (_, i) => clamp01((mA[i]! * light[i]! + mB[i]! - 0.35) / 0.3) * 255);
+  return keepLargest(Uint8Array.from(p, (_, i) => clamp01((mA[i]! * light[i]! + mB[i]! - 0.35) / 0.3) * 255), n);
+}
+
+/** Clears everything but the biggest solid patch: one car, no stray specks. Edits the mask in place. */
+export function keepLargest(mask: Uint8Array, n: number): Uint8Array {
+  const patch = new Int32Array(n * n);
+  const stack: number[] = [];
+  let count = 0, best = 0, bestSize = 0;
+  for (let start = 0; start < patch.length; start++) {
+    if (patch[start] || mask[start]! < 8) continue;
+    let size = 0;
+    patch[start] = ++count;
+    stack.push(start);
+    while (stack.length) {
+      const i = stack.pop()!, x = i % n;
+      size++;
+      for (const j of [x > 0 ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n]) {
+        if (j < 0 || j >= patch.length || patch[j] || mask[j]! < 8) continue;
+        patch[j] = count;
+        stack.push(j);
+      }
+    }
+    if (size > bestSize) [best, bestSize] = [count, size];
+  }
+  for (let i = 0; i < mask.length; i++) if (patch[i] !== best) mask[i] = 0;
+  return mask;
+}
+
+/** Where each pixel of the rough line samples the silhouette, and how hard the pen presses. Fixed, so it never jitters. */
+function pen(n: number) {
+  const from = new Int32Array(n * n), weight = new Float32Array(n * n);
+  const wobble = (a: number, b: number) => Math.sin(a * 0.21 + Math.sin(b * 0.13) * 2) + 0.6 * Math.sin(a * 0.53 + b * 0.37);
+  const near = (v: number) => Math.min(n - 1, Math.max(0, Math.round(v)));
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      from[y * n + x] = near(y + 1.5 * wobble(x + 40, y)) * n + near(x + 1.5 * wobble(y, x));
+      weight[y * n + x] = 0.75 + (0.25 * wobble(x + y, x - y)) / 1.6;
+    }
+  }
+  return { n, from, weight };
+}
+let lastPen: ReturnType<typeof pen> | null = null;
+
+/** An uneven, hand-drawn looking line along the silhouette's edge, as 0..255 opacity. */
+export function roughEdge(mask: Uint8Array, n: number): Uint8Array {
+  const { from, weight } = (lastPen = lastPen?.n === n ? lastPen : pen(n));
+  const soft = boxBlur(Float32Array.from(mask, (v) => v / 255), n, 2);
+  return mask.map((_, i) => {
+    const v = soft[from[i]!]!;
+    return clamp01((4 * v * (1 - v) - 0.25) * 2) * weight[i]! * 255;
+  });
 }
 
 /** Grow a box so blur covers the edges, clamped to the image. */

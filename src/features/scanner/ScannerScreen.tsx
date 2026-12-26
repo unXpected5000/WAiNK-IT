@@ -4,6 +4,7 @@ import { APP_NAME } from '../../config';
 import type { Box, Reading } from '../../lib/ml/decode';
 import { Camera, type CameraHandle, type CameraProblem } from '../../platform/Camera';
 import { fromFile } from '../../platform/photo';
+import type { Outline } from '../../platform/photo';
 import { outline, recognise, startEngine, useEngine } from '../../platform/recogniser';
 import { pickFile } from '../../platform/storage';
 import { Logo, Ring } from '../../ui/art';
@@ -38,7 +39,7 @@ export function ScannerScreen({ onScan }: { onScan(s: Scan): void }) {
   const [live, setLive] = useState(false);
   const [problem, setProblem] = useState<CameraProblem | null>(null);
   const [phase, setPhase] = useState<'idle' | 'holding' | 'reading'>('idle');
-  const [mask, setMask] = useState<string | null>(null);
+  const [mask, setMask] = useState<Outline | null>(null);
   const holding = useRef(0);
   const [note, setNote] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -197,13 +198,15 @@ export function ScannerScreen({ onScan }: { onScan(s: Scan): void }) {
   );
 }
 
-/** Teal to blue to magenta paint that flows across the car, with a bright glint. The car's own shading shows through. */
-function Shine({ side, mask }: { side: number; mask: string }) {
-  const cut = { maskImage: `url(${mask})`, WebkitMaskImage: `url(${mask})`, maskSize: '100% 100%', WebkitMaskSize: '100% 100%' };
+const cut = (url: string) => web({ maskImage: `url(${url})`, WebkitMaskImage: `url(${url})`, maskSize: '100% 100%', WebkitMaskSize: '100% 100%' });
+
+/** A pale, mostly clear aqua to pink tint that flows across the car, a soft glint, and a rough line around it. */
+function Shine({ side, mask }: { side: number; mask: Outline }) {
   return (
     <View testID="shine" style={{ position: 'absolute', top: 0, width: side, height: side }}>
-      <View style={[s.paint, web({ ...cut, opacity: 0.58 })]} />
-      <View style={[s.glint, web(cut)]} />
+      <View style={[s.paint, { opacity: 0.3 }, cut(mask.fill)]} />
+      <View style={[s.glint, cut(mask.fill)]} />
+      <View style={[s.paint, { opacity: 0.95 }, cut(mask.edge)]} />
     </View>
   );
 }
@@ -228,8 +231,8 @@ const s = StyleSheet.create({
   paint: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     ...web({
-      backgroundImage: 'linear-gradient(155deg, #0FA7B8, #2B5BE8 20%, #7A2BD6 36%, #F02FA8 50%, #7A2BD6 64%, #2B5BE8 80%, #0FA7B8)',
-      backgroundSize: '100% 300%',
+      backgroundImage: 'linear-gradient(155deg, #8FF0EC, #A9CCFF 28%, #FFB3E1 55%, #A9CCFF 80%, #8FF0EC)',
+      backgroundSize: '100% 170%',
       animationKeyframes: [{ from: { backgroundPosition: '0 100%' }, to: { backgroundPosition: '0 0' } }],
       animationDuration: '1900ms', animationIterationCount: 'infinite', animationTimingFunction: 'linear', animationDirection: 'alternate',
     }),
@@ -238,7 +241,7 @@ const s = StyleSheet.create({
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     ...web({
       mixBlendMode: 'screen',
-      backgroundImage: 'linear-gradient(110deg, transparent 42%, rgba(120,235,255,0.55) 47%, rgba(255,255,255,0.9) 50%, rgba(255,140,215,0.55) 53%, transparent 58%)',
+      backgroundImage: 'linear-gradient(110deg, transparent 42%, rgba(190,245,255,0.2) 47%, rgba(255,255,255,0.4) 50%, rgba(255,200,235,0.2) 53%, transparent 58%)',
       backgroundSize: '300% 100%', backgroundRepeat: 'no-repeat',
       animationKeyframes: [{ from: { backgroundPosition: '100% 0' }, to: { backgroundPosition: '0% 0' } }],
       animationDuration: '1100ms', animationIterationCount: 'infinite', animationTimingFunction: 'ease-in-out',

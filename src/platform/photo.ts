@@ -1,5 +1,6 @@
 // Canvas work: cropping, model inputs and blurring. Web only; a native build would replace src/platform.
 import { letterbox, type Box } from '../lib/ml/decode.ts';
+import { roughEdge } from '../lib/ml/decode.ts';
 import { CLASSIFIER_SIZE, FACE_H, FACE_W, OUTLINE_SIZE, PLATE_SIZE } from '../lib/ml/protocol.ts';
 
 const MAX_PHOTO = 1024;
@@ -51,8 +52,11 @@ const OUT_STD = [0.229, 0.224, 0.225];
 export const outlineInput = (photo: HTMLCanvasElement) =>
   planar(shrink(photo, OUTLINE_SIZE, OUTLINE_SIZE), (v, k) => (v / 255 - OUT_MEAN[k]!) / OUT_STD[k]!);
 
-/** A mask image CSS can use: opaque where the car is. */
-export function maskUrl(mask: Uint8Array): string {
+export type Outline = { fill: string; edge: string };
+/** Mask images CSS can use: the car's area, and a rough line around it. */
+export const outlineUrls = (mask: Uint8Array): Outline => ({ fill: maskUrl(mask), edge: maskUrl(roughEdge(mask, OUTLINE_SIZE)) });
+
+function maskUrl(mask: Uint8Array): string {
   const [c, g] = canvas(OUTLINE_SIZE, OUTLINE_SIZE);
   const img = g.createImageData(OUTLINE_SIZE, OUTLINE_SIZE);
   for (let i = 0; i < mask.length; i++) img.data[i * 4 + 3] = mask[i]!;

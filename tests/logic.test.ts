@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { bodyCount, catalogue, findModel, searchModels, standing, variantsByFuel } from '../src/lib/catalogue.ts';
 import { inr, mileage, modelYears, onRoadEstimate, usedEstimate, usedShare } from '../src/lib/estimate.ts';
-import { certainty, classify, decodeFaces, decodePlates, pad, refineOutline, type Labels } from '../src/lib/ml/decode.ts';
+import { certainty, classify, decodeFaces, decodePlates, keepLargest, pad, refineOutline, roughEdge, type Labels } from '../src/lib/ml/decode.ts';
 import { points, streak } from '../src/lib/progress.ts';
 
 test('on-road range contains the source dataset Maharashtra examples', () => {
@@ -98,6 +98,20 @@ test('outline snaps to the edge in the photo, or gives up when there is no car',
   assert.ok(row[10]! > 250 && row[29]! > 200, 'inside is solid');
   assert.ok(row[34]! < 60 && row[60] === 0, 'outside is clear');
   assert.equal(refineOutline(rough.map((v) => v * 0.1), light, n), null);
+});
+
+test('only the biggest patch of the outline is kept', () => {
+  assert.deepEqual([...keepLargest(new Uint8Array([255, 200, 0, 0, 90, 0, 255, 0, 0]), 3)], [255, 200, 0, 0, 90, 0, 0, 0, 0]);
+});
+
+test('rough edge draws only near the silhouette border', () => {
+  const n = 64;
+  const line = roughEdge(Uint8Array.from({ length: n * n }, (_, i) => (i % n < 32 ? 255 : 0)), n);
+  for (let y = 0; y < n; y++) {
+    const row = [...line.slice(y * n, (y + 1) * n)];
+    assert.ok(Math.max(...row.slice(24, 40)) > 60, 'line is unbroken');
+    assert.equal(Math.max(...row.slice(0, 24), ...row.slice(40)), 0);
+  }
 });
 
 test('certainty bands', () => assert.deepEqual([0.9, 0.7, 0.3].map(certainty), ['strong', 'likely', 'unsure']));

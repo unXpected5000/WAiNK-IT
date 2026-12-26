@@ -4,6 +4,10 @@ Goal: on-device car recognition for **Indian vehicles**, no API keys,
 no training on the dev laptop. Research context: `RESEARCH.md`.
 Vehicle catalogue/prices: `VEHICLE_DATA.md`.
 
+**In use (2026-12-26):** zero-shot CLIP ViT-B/16 (LAION, MIT), a plate
+finder and a face finder (both MIT). Sources, licences and measured accuracy:
+`assets/models/MODEL_CARD.md`. The candidates below are the earlier research.
+
 ## Candidate pretrained models (pipeline proof / backbone)
 
 | Model | Classes | Format path | Licence notes |

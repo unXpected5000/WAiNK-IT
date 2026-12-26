@@ -17,7 +17,8 @@ seats, dimensions, boot, airbags, Bharat NCAP stars, maker source page.
 Credit required: "Source: CarUnbox".
 https://dev.to/carunbox_in/a-free-csv-of-every-new-car-price-in-india-straight-from-the-carmakers-5lf ·
 data: https://raw.githubusercontent.com/SouravAggarwal/india-new-car-prices/main/india-new-car-prices.csv
-(verify licence in the repo README at import time and record it here.)
+(Licence checked at import on 2026-12-26: the source repo README states
+CC BY 4.0, credit "Source: CarUnbox" with a link.)
 
 **Not used:** scraping CarWale/CarDekho — their terms prohibit scraping/
 data-mining/commercial reuse, and paid scraper APIs violate the no-key

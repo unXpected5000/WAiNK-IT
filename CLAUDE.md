@@ -16,6 +16,23 @@ rarity) → save to a local garage/collection log with streaks/tiers.
 Title: **WAiNK-IT** (owner-chosen). Original UI and art only.
 Data rules and schema: `docs/VEHICLE_DATA.md`.
 
+## Web app (current delivery)
+
+On 2026-12-26 the owner asked for the app to launch from a link on iOS or any
+device with a camera. So the app ships as a static website (Expo web export)
+hosted on GitHub Pages. This changes only *how* decision 1 below is delivered:
+
+- Camera: `getUserMedia` instead of VisionCamera. Inference: ONNX Runtime Web
+  instead of fast-tflite. Storage: IndexedDB instead of SQLite.
+- All of that lives in `src/platform/` and `src/lib/ml/worker.ts`; everything
+  else is shared React Native code, so a native build can come back later.
+- `npm run build` writes `dist/` with relative URLs only. Check changes
+  against a subpath (`/WAiNK-IT/`), not just `/`.
+- Badge OCR was measured and dropped (see `assets/models/MODEL_CARD.md`).
+- After changing the model list: `npm run catalogue`, then
+  `python ml/build_labels.py`. A test fails if they disagree.
+- The app name comes from `expo.name` in `app.json`.
+
 ## Locked decisions (do not relitigate without the owner)
 
 1. **Stack:** Expo + React Native + TypeScript. Camera via
@@ -85,7 +102,8 @@ Data rules and schema: `docs/VEHICLE_DATA.md`.
 
 ## Milestones (summary — full plan in docs/PLAN.md)
 
-- [ ] M0 Repo + docs (this commit)
+- [x] M0 Repo + docs
+- [x] Web app: scan, result card, prices, blur, garage, offline
 - [ ] M1 Expo app shell: scanner UI (hold-to-scan, frame guide, result
       card), garage list, settings — mock recogniser, Expo Go testable
 - [ ] M2 Android dev build: VisionCamera + fast-tflite running a

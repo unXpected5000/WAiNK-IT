@@ -1,0 +1,96 @@
+// Pure maths around the models: no DOM, no ONNX, so it is unit-testable.
+import type { Certainty, Match } from '../types.ts';
+
+export interface Labels {
+  dim: number;
+  scale: number;
+  ids: string[];
+  gateCar: number;
+  gateOther: string[];
+}
+/** Fractions of image width/height. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export interface Reading {
+  matches: Match[];
+  isCar: boolean;
+  /** What it looks like instead, when it is not a car. */
+  looksLike?: string;
+}
+
+const LOGIT_SCALE = 100; // CLIP's trained temperature
+
+export function classify(embed: Float32Array, matrix: Int8Array, labels: Labels, top = 6): Reading {
+  const { dim, scale, ids, gateCar, gateOther } = labels;
+  const sim = (row: number) => {
+    let s = 0;
+    for (let i = 0; i < dim; i++) s += embed[i]! * matrix[row * dim + i]!;
+    return s * scale;
+  };
+  const scores = ids.map((_, i) => sim(i));
+  const best = Math.max(...scores);
+  const exp = scores.map((s) => Math.exp(LOGIT_SCALE * (s - best)));
+  const total = exp.reduce((a, b) => a + b, 0);
+  const matches = exp
+    .map((e, i) => ({ id: ids[i]!, p: e / total }))
+    .sort((a, b) => b.p - a.p)
+    .slice(0, top);
+  const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => sim(from + i));
+  const car = Math.max(...range(ids.length, gateCar));
+  const others = range(ids.length + gateCar, gateOther.length);
+  const other = Math.max(...others);
+  return car > other ? { matches, isCar: true } : { matches, isCar: false, looksLike: gateOther[others.indexOf(other)] };
+}
+
+/** Thresholds come from the measured reliability table in assets/models/MODEL_CARD.md. */
+export const certainty = (p: number): Certainty => (p >= 0.8 ? 'strong' : p >= 0.6 ? 'likely' : 'unsure');
+
+/** Letterbox used for the plate detector: fit inside a square, centred, grey padding. */
+export function letterbox(w: number, h: number, size: number) {
+  const r = Math.min(size / w, size / h);
+  return { r, dx: (size - w * r) / 2, dy: (size - h * r) / 2 };
+}
+
+/** Plate model rows: [batch, x1, y1, x2, y2, class, score] in letterboxed pixels, NMS already applied. */
+export function decodePlates(out: Float32Array, w: number, h: number, size: number, min = 0.2): Box[] {
+  const { r, dx, dy } = letterbox(w, h, size);
+  const boxes: Box[] = [];
+  for (let i = 0; i + 7 <= out.length; i += 7) {
+    if (out[i + 6]! < min) continue;
+    const x1 = (out[i + 1]! - dx) / r / w, y1 = (out[i + 2]! - dy) / r / h;
+    const x2 = (out[i + 3]! - dx) / r / w, y2 = (out[i + 4]! - dy) / r / h;
+    boxes.push({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+  }
+  return boxes;
+}
+
+const iou = (a: Box, b: Box) => {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+  const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  return (ix * iy) / (a.w * a.h + b.w * b.h - ix * iy);
+};
+
+/** UltraFace: scores [n,2] (background, face) and boxes [n,4] already in 0..1. */
+export function decodeFaces(scores: Float32Array, boxes: Float32Array, min = 0.6): Box[] {
+  const found: { s: number; b: Box }[] = [];
+  for (let i = 0; i < scores.length / 2; i++) {
+    const s = scores[i * 2 + 1]!;
+    if (s < min) continue;
+    const [x1, y1, x2, y2] = boxes.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+    found.push({ s, b: { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } });
+  }
+  found.sort((a, b) => b.s - a.s);
+  const keep: Box[] = [];
+  for (const { b } of found) if (keep.every((k) => iou(k, b) < 0.4)) keep.push(b);
+  return keep;
+}
+
+/** Grow a box so blur covers the edges, clamped to the image. */
+export function pad(b: Box, by: number): Box {
+  const x = Math.max(0, b.x - b.w * by), y = Math.max(0, b.y - b.h * by);
+  return { x, y, w: Math.min(1, b.x + b.w * (1 + by)) - x, h: Math.min(1, b.y + b.h * (1 + by)) - y };
+}

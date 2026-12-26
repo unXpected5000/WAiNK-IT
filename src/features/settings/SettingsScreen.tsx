@@ -25,7 +25,7 @@ export function SettingsScreen({ entries, onImport, onClear }: { entries: Garage
     <ScrollView contentContainerStyle={[s.page, { paddingTop: safe('top', 16) }]}>
       <T kind="title" heading >Settings</T>
       <Panel title="Keep it on your phone">
-        <T>On iPhone, tap Share in Safari, then Add to Home Screen. On Android, open the Chrome menu and tap Add to Home screen.</T>
+        <T>On iPhone, open this page in Safari, tap the three dots by the address bar, then Share, then Add to Home Screen. On Android, open the Chrome menu and tap Add to Home screen.</T>
         <T kind="small">Do this before you start collecting. Safari can clear a website's saved data if you do not visit for a week, and the Home Screen version keeps its own separate garage.</T>
       </Panel>
       <Panel title="Backup">

@@ -20,10 +20,14 @@
       @font-face { font-family: 'Figtree'; font-weight: 400 700; font-display: swap; src: url(./fonts/figtree-latin-400-normal.woff2) format('woff2'); }
       @font-face { font-family: 'Figtree'; font-weight: 400 700; font-display: swap; src: url(./fonts/figtree-latin-ext-400-normal.woff2) format('woff2'); unicode-range: U+0100-02FF, U+20A0-20CF; }
       html, body, #root { height: 100%; }
-      body { margin: 0; overflow: hidden; background: #12121f; -webkit-text-size-adjust: 100%; }
+      body { margin: 0; overflow: hidden; overscroll-behavior: none; background: #12121f; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
       #root { display: flex; }
-      /* Holding the scan button must not select text or open the iOS callout. */
-      [role='button'], [role='tab'] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+      /* A long press on iOS would otherwise select nearby text or open the callout. */
+      body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      input, textarea { -webkit-user-select: text; user-select: text; }
+      [role='button'], [role='tab'] { touch-action: manipulation; }
+      /* A drifting thumb must not turn the hold into a scroll, which cancels it. */
+      [aria-label='Hold to scan'], [aria-label='Hold to scan'] * { touch-action: none; }
       :focus-visible { outline: 3px solid #fa9ed4; outline-offset: 2px; }
       @keyframes spin { to { transform: rotate(270deg); } }
       .spin { animation: spin 900ms linear infinite; }

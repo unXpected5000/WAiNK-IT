@@ -35,11 +35,21 @@ export async function saveEntries(entries: GarageEntry[]) {
   void navigator.storage?.persist?.().catch(() => undefined); // ask the browser not to evict us
 }
 
-export function downloadBackup(entries: GarageEntry[]) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ format: 'garage-v1', entries })], { type: 'application/json' }));
+export async function downloadBackup(entries: GarageEntry[]) {
+  const name = `garage-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([JSON.stringify({ format: 'garage-v1', entries })], name, { type: 'application/json' });
+  // Downloads are unreliable in an iPhone Home Screen app; its share sheet has Save to Files.
+  if ('standalone' in navigator && navigator.standalone && navigator.canShare?.({ files: [file] })) {
+    try {
+      return await navigator.share({ files: [file] });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return; // closed the sheet
+    }
+  }
+  const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `garage-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

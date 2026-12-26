@@ -28,10 +28,10 @@ jobs:
           path: dist
           include-hidden-files: true
 
-  # Publishes only once the owner has turned Pages on (Settings > Pages > Source: GitHub Actions).
+  # Fails with a clear error until Pages is on (Settings > Pages > Source: GitHub Actions).
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.repository.has_pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       pages: write

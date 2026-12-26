@@ -13,7 +13,8 @@ execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', 'dis
 await build({ entryPoints: ['src/lib/ml/worker.ts'], bundle: true, minify: true, format: 'iife', target: 'safari16', outfile: 'dist/ml-worker.js', define: { 'import.meta.url': 'self.location.href' }, logLevel: 'error' });
 
 mkdirSync('dist/fonts', { recursive: true });
-for (const w of [600, 700]) cpSync(`node_modules/@fontsource/khand/files/khand-latin-${w}-normal.woff2`, `dist/fonts/khand-latin-${w}-normal.woff2`);
+for (const [family, w] of [['barlow-condensed', 600], ['figtree', 400]])
+  for (const set of ['latin', 'latin-ext']) cpSync(`node_modules/@fontsource/${family}/files/${family}-${set}-${w}-normal.woff2`, `dist/fonts/${family}-${set}-${w}-normal.woff2`);
 
 mkdirSync('dist/models', { recursive: true });
 for (const f of readdirSync('assets/models')) if (!f.endsWith('.md')) cpSync(`assets/models/${f}`, `dist/models/${f}`);
@@ -31,7 +32,7 @@ html = html.replace('</body>', `<script>if('serviceWorker' in navigator)addEvent
 if (!html.includes('src="./_expo/')) throw new Error('App script not found in index.html');
 writeFileSync('dist/index.html', html);
 writeFileSync('dist/manifest.webmanifest', JSON.stringify({
-  name, short_name: name, start_url: './', scope: './', display: 'standalone', background_color: '#0e3b35', theme_color: '#082823',
+  name, short_name: name, start_url: './', scope: './', display: 'standalone', background_color: '#12121f', theme_color: '#12121f',
   icons: [192, 512].map((n) => ({ src: `icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any maskable' })),
 }));
 

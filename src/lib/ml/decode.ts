@@ -89,6 +89,43 @@ export function decodeFaces(scores: Float32Array, boxes: Float32Array, min = 0.6
   return keep;
 }
 
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** Mean of the (2r+1) square around each pixel, edges repeated. Two running sums, so cost does not depend on r. */
+function boxBlur(src: Float32Array, n: number, r: number): Float32Array {
+  const pass = (a: Float32Array, step: number, line: number) => {
+    const out = new Float32Array(a.length);
+    for (let l = 0; l < n; l++) {
+      const at = (i: number) => a[l * line + Math.min(n - 1, Math.max(0, i)) * step]!;
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += at(i);
+      for (let i = 0; i < n; i++) {
+        out[l * line + i * step] = sum / (2 * r + 1);
+        sum += at(i + r + 1) - at(i - r);
+      }
+    }
+    return out;
+  };
+  return pass(pass(src, 1, n), n, 1);
+}
+
+/**
+ * Soft car probabilities to a crisp 0..255 silhouette. A guided filter snaps the blurry edge to edges in the photo.
+ * `light` is the photo's brightness, 0..1. Null when there is no car to outline.
+ */
+export function refineOutline(p: Float32Array, light: Float32Array, n: number): Uint8Array | null {
+  const peak = p.reduce((m, v) => Math.max(m, v), 0);
+  if (peak < 0.3) return null;
+  const r = 10, eps = 2e-3;
+  const rough = p.map((v) => clamp01((v / peak - 0.25) / 0.3));
+  const mI = boxBlur(light, n, r), mP = boxBlur(rough, n, r);
+  const mIP = boxBlur(light.map((v, i) => v * rough[i]!), n, r), mII = boxBlur(light.map((v) => v * v), n, r);
+  const a = mI.map((m, i) => (mIP[i]! - m * mP[i]!) / (mII[i]! - m * m + eps));
+  const b = mP.map((m, i) => m - a[i]! * mI[i]!);
+  const mA = boxBlur(a, n, r), mB = boxBlur(b, n, r);
+  return Uint8Array.from(p, (_, i) => clamp01((mA[i]! * light[i]! + mB[i]! - 0.35) / 0.3) * 255);
+}
+
 /** Grow a box so blur covers the edges, clamped to the image. */
 export function pad(b: Box, by: number): Box {
   const x = Math.max(0, b.x - b.w * by), y = Math.max(0, b.y - b.h * by);

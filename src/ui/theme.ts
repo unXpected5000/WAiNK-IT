@@ -1,33 +1,43 @@
 import type { ViewStyle } from 'react-native';
 import type { Tier } from '../lib/types';
 
-/** Truck-art paint: bottle green, marigold, vermilion on cream. */
+/** Phone-HUD palette: night navy, hold-ring pink, waypoint aqua. */
 export const color = {
-  green: '#0E3B35',
-  greenDeep: '#082823',
-  greenLine: '#2C5D55',
-  marigold: '#F6A919',
-  vermilion: '#D93A22',
-  cream: '#FFF4DE',
-  creamDim: '#EADBBC',
-  ink: '#1C2B27',
-  inkSoft: '#56645D',
-  onGreenSoft: '#B5CBC3',
+  night: '#12121F',
+  navy: '#22233A',
+  navyLight: '#34365466',
+  glass: 'rgba(132, 128, 142, 0.34)',
+  box: 'rgba(26, 25, 36, 0.9)',
+  line: 'rgba(255, 255, 255, 0.24)',
+  white: '#FFFFFF',
+  dim: '#B4B3C6',
+  pink: '#FA9ED4',
+  aqua: '#4DF0D0',
+  red: '#FF5A52',
+  outline: '#1B1524',
 };
-export const display = 'Khand, "Arial Narrow", sans-serif';
-export const body = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+export const display = '"Barlow Condensed", Figtree, "Arial Narrow", sans-serif';
+export const body = 'Figtree, system-ui, -apple-system, "Segoe UI", sans-serif';
 
-export const tierColor: Record<Tier, { bg: string; fg: string }> = {
-  common: { bg: '#5F7A72', fg: '#FFFFFF' },
-  uncommon: { bg: '#1F7A4D', fg: '#FFFFFF' },
-  rare: { bg: '#1C5FA8', fg: '#FFFFFF' },
-  epic: { bg: '#8A2F8F', fg: '#FFFFFF' },
-  legendary: { bg: '#F6A919', fg: '#1C2B27' },
+export const tierColor: Record<Tier, string> = {
+  common: '#D5D4E2',
+  uncommon: '#4DF0D0',
+  rare: '#63B8FF',
+  epic: '#FA9ED4',
+  legendary: '#FFD25E',
 };
 
-/** Painted tailboard chevrons. */
-export const chevrons = {
-  backgroundImage: `repeating-linear-gradient(120deg, ${color.vermilion} 0 14px, ${color.marigold} 14px 28px)`,
-} as unknown as ViewStyle;
+/** Styles react-native-web understands but React Native's types do not. */
+export const web = (s: Record<string, unknown>) => s as unknown as ViewStyle;
 
 export const safe = (side: 'top' | 'bottom', extra: number) => `calc(env(safe-area-inset-${side}) + ${extra}px)` as unknown as number;
+
+/** One-shot entrance; index.html turns all motion off for people who ask for less of it. */
+export const enter = (delay = 0) =>
+  web({
+    animationKeyframes: [{ from: { opacity: 0, transform: 'translateY(10px)' }, to: { opacity: 1, transform: 'none' } }],
+    animationDuration: '260ms',
+    animationDelay: `${delay}ms`,
+    animationFillMode: 'both',
+    animationTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+  });

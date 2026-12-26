@@ -5,6 +5,8 @@ export type CameraProblem = 'denied' | 'missing' | 'unsupported' | 'busy';
 export interface CameraHandle {
   /** The square the guide shows, as a photo. */
   capture(): HTMLCanvasElement | null;
+  /** Hold the picture still while a scan runs. */
+  freeze(on: boolean): void;
 }
 interface Props {
   ref: Ref<CameraHandle>;
@@ -26,6 +28,10 @@ export function Camera({ ref, guide, onReady, onProblem }: Props) {
   cb.current = { onReady, onProblem };
 
   useImperativeHandle(ref, () => ({
+    freeze(on) {
+      if (on) video.current?.pause();
+      else void video.current?.play().catch(() => undefined);
+    },
     capture() {
       const v = video.current;
       if (!v || !v.videoWidth) return null;

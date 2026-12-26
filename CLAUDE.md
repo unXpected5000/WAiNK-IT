@@ -31,6 +31,11 @@ hosted on GitHub Pages. This changes only *how* decision 1 below is delivered:
 - Badge OCR was measured and dropped (see `assets/models/MODEL_CARD.md`).
 - After changing the model list: `npm run catalogue`, then
   `python ml/build_labels.py`. A test fails if they disagree.
+- On 2026-12-26 the owner chose to keep the name WAiNK-IT for the public link and asked for a look inspired by the
+  in-game app. Match layout, colour and motion only; every logo, icon, font and line of code stays original or
+  openly licensed. The trademark risk in decision 5 still stands.
+- Scan effect: `outline-lraspp-320.onnx` finds the car, `refineOutline` sharpens it, `Shine` paints it. It is
+  decoration, so its failure must never fail a scan.
 - The app name comes from `expo.name` in `app.json`.
 
 ## Locked decisions (do not relitigate without the owner)

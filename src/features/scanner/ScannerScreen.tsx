@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions, type TextStyle } from 'react-native';
 import { APP_NAME } from '../../config';
 import type { Box, Reading } from '../../lib/ml/decode';
 import { Camera, type CameraHandle, type CameraProblem } from '../../platform/Camera';
 import { fromFile } from '../../platform/photo';
-import { recognise, startEngine, useEngine } from '../../platform/recogniser';
+import { outline, recognise, startEngine, useEngine } from '../../platform/recogniser';
 import { pickFile } from '../../platform/storage';
-import { Button, Panel, T } from '../../ui/kit';
-import { color, safe } from '../../ui/theme';
+import { Logo, Ring } from '../../ui/art';
+import { Button, Panel, Prompt, T, Tip } from '../../ui/kit';
+import { color, safe, web } from '../../ui/theme';
 
-const HOLD_MS = 900;
+const HOLD_MS = 1200;
+const FIT = 'Fit the whole car in the frame';
 // Room kept clear of the guide for the title, and for the hint, controls and tabs.
 const ABOVE = 76;
-const BELOW = 244;
+const BELOW = 246;
 const PROBLEMS: Record<CameraProblem, string> = {
   denied: 'Camera access is off for this page. On iPhone, tap the page menu in the address bar, open Website Settings and allow Camera, then reload. You can also use a photo.',
   missing: 'No camera found on this device. Use a photo instead.',
@@ -35,58 +37,79 @@ export function ScannerScreen({ onScan }: { onScan(s: Scan): void }) {
   const camera = useRef<CameraHandle>(null);
   const [live, setLive] = useState(false);
   const [problem, setProblem] = useState<CameraProblem | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'holding' | 'reading'>('idle');
+  const [mask, setMask] = useState<string | null>(null);
+  const holding = useRef(0);
   const [note, setNote] = useState<string | null>(null);
-  const fill = useRef(new Animated.Value(0)).current;
-  const sweep = useRef(new Animated.Value(0)).current;
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; };
+    return () => {
+      alive.current = false;
+      holding.current = 0;
+      clearTimeout(timer.current);
+    };
   }, []);
 
-  useEffect(() => {
-    if (!busy) return;
-    sweep.setValue(0);
-    const loop = Animated.loop(Animated.timing(sweep, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: false }));
-    loop.start();
-    return () => loop.stop();
-  }, [busy, sweep]);
-
   const ready = engine.status === 'ready';
+  const busy = phase === 'reading';
 
   async function read(photo: HTMLCanvasElement) {
-    setBusy(true);
+    setPhase('reading');
     setNote(null);
     try {
-      const { reading, hide } = await recognise(photo);
+      const { reading, hide } = await recognise(photo, (url) => { if (alive.current && url) setMask(url); });
       if (!alive.current) return;
       if (reading.isCar) onScan({ photo, reading, hide });
       else setNote(`That looks more like ${reading.looksLike}. Fit the whole car in the frame and try again.`);
     } catch (e) {
       if (alive.current) setNote(`Scan failed: ${e instanceof Error ? e.message : 'unknown error'}. Try again.`);
     } finally {
-      if (alive.current) setBusy(false);
-      fill.setValue(0);
+      if (alive.current) {
+        setPhase('idle');
+        setMask(null);
+        camera.current?.freeze(false);
+      }
+    }
+  }
+
+  /** Keep the silhouette on the car while the button is held. */
+  async function follow(hold: number) {
+    while (holding.current === hold) {
+      const frame = camera.current?.capture();
+      if (!frame) return;
+      const url = await outline(frame);
+      if (holding.current === hold && url) setMask(url);
     }
   }
 
   function press() {
-    if (busy || !ready || !live) return;
+    if (phase !== 'idle' || !ready || !live) return;
     setNote(null);
-    Animated.timing(fill, { toValue: 1, duration: HOLD_MS, easing: Easing.linear, useNativeDriver: false }).start(({ finished }) => {
-      if (!finished) return;
+    setPhase('holding');
+    holding.current = Date.now();
+    void follow(holding.current);
+    timer.current = setTimeout(() => {
+      holding.current = 0;
       const photo = camera.current?.capture();
-      if (photo) void read(photo);
-      else setNote('The camera is still starting. Try again in a second.');
-    });
+      if (photo) {
+        camera.current?.freeze(true);
+        navigator.vibrate?.(30);
+        void read(photo);
+      } else {
+        setPhase('idle');
+        setNote('The camera is still starting. Try again in a second.');
+      }
+    }, HOLD_MS);
   }
   function release() {
-    if (busy) return;
-    fill.stopAnimation((v) => {
-      if (v > 0 && v < 1) setNote('Keep holding until the ring fills.');
-      if (v < 1) fill.setValue(0);
-    });
+    if (!holding.current) return; // already scanning: a late release must not cancel it
+    clearTimeout(timer.current);
+    holding.current = 0;
+    setMask(null);
+    setPhase('idle');
+    setNote('Keep holding until the ring fills.');
   }
   async function usePhoto() {
     const file = await pickFile('image/*');
@@ -98,93 +121,133 @@ export function ScannerScreen({ onScan }: { onScan(s: Scan): void }) {
     }
   }
 
-  const pct = engine.status === 'loading' && engine.total ? Math.min(99, Math.floor((engine.loaded / engine.total) * 100)) : 0;
-  const hint = note ?? (busy ? 'Reading the car' : problem ? null : 'Fit the whole car in the frame');
+  const share = engine.status === 'loading' && engine.total ? Math.min(1, engine.loaded / engine.total) : 0;
+  const pct = Math.min(99, Math.floor(share * 100));
+  const active = phase !== 'idle';
+  const hint = note ?? (busy ? 'WAiNKing it' : problem || !ready ? null : FIT);
 
   return (
     <View style={s.fill}>
-      {!problem && <Camera ref={camera} guide={guide} onReady={() => setLive(true)} onProblem={setProblem} />}
+      {!problem && (
+        <View style={[s.feed, active && s.feedScan]}>
+          <Camera ref={camera} guide={guide} onReady={() => setLive(true)} onProblem={setProblem} />
+        </View>
+      )}
       <View style={[s.top, { paddingTop: safe('top', 14) }]}>
-        <T kind="head" heading style={s.brand}>{APP_NAME}</T>
+        <Logo size={34} wink />
+        <T kind="head" heading style={[s.shadow, { textTransform: 'none' }]}>{APP_NAME}</T>
       </View>
 
       {!problem && (
         <View style={[s.guide, { top: guide.top }]} pointerEvents="none">
-          <View style={{ width: side, height: side }}>
-            {(['tl', 'tr', 'bl', 'br'] as const).map((c) => <View key={c} style={[s.corner, s[c]]} />)}
-            {busy && <Animated.View style={[s.sweep, { top: sweep.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} />}
+          {active && mask && <Shine side={side} mask={mask} />}
+          <View style={[{ width: side, height: side }, s.frame, active && s.frameLocked]}>
+            {(['tl', 'tr', 'bl', 'br'] as const).map((c) => <View key={c} style={[s.corner, s[c], active && { borderColor: color.pink }]} />)}
           </View>
         </View>
       )}
 
       {problem && (
         <View style={s.centre}>
-          <Panel style={{ maxWidth: 420, marginHorizontal: 20 }}>
-            <T kind="head" heading>No live camera</T>
+          <Panel title="No live camera" style={{ maxWidth: 420, marginHorizontal: 20 }}>
             <T>{PROBLEMS[problem]}</T>
           </Panel>
         </View>
       )}
 
-      <View style={[s.bottom, { paddingBottom: safe('bottom', 88) }]}>
-        <View aria-live="polite">{hint && <T style={s.hint}>{hint}</T>}</View>
+      <View style={[s.bottom, { paddingBottom: safe('bottom', 76) }]}>
+        <View aria-live="polite">{hint && <Tip key={hint}>{hint === FIT ? <>Fit the whole <T style={{ color: color.pink }}>car</T> in the frame</> : hint}</Tip>}</View>
+
         {engine.status === 'loading' && (
-          <View style={s.load} role="progressbar" aria-valuenow={pct} aria-label="Scanner download">
-            <T kind="small" style={{ color: color.cream }}>
-              {engine.total && engine.loaded >= engine.total ? 'Starting the scanner' : `Getting the scanner ready ${pct}%`}
-            </T>
-            <View style={s.track}><View style={[s.bar, { width: `${pct}%` }]} /></View>
-            <T kind="small" style={{ color: color.onGreenSoft }}>
-              {engine.total ? `${Math.round(engine.total / 1e6)} MB, only on your first visit` : 'Connecting'}
-            </T>
+          <View style={s.dock} role="progressbar" aria-valuenow={pct} aria-label="Scanner download">
+            <View style={s.dial}>
+              <Ring size={104} value={share} spin={share === 1 || !engine.total} ms={200} />
+              <View style={s.dialCentre}><T kind="head" style={s.shadow}>{share === 1 || !engine.total ? '' : `${pct}%`}</T></View>
+            </View>
+            <View style={{ flexShrink: 1 }}>
+              <T kind="head" style={s.shadow}>{share === 1 ? 'Starting up' : 'Loading scanner'}</T>
+              <T kind="small" style={[s.shadow, { color: color.white }]}>{engine.total ? `${Math.round(engine.total / 1e6)} MB, first visit only` : 'Connecting'}</T>
+            </View>
           </View>
         )}
         {engine.status === 'failed' && (
-          <View style={s.load}>
-            <T kind="small" style={{ color: color.cream }}>The scanner did not load: {engine.message}</T>
+          <Panel title="Scanner did not load" style={{ width: '100%', maxWidth: 420 }}>
+            <T>{engine.message}</T>
             <Button label="Try again" onPress={startEngine} />
-          </View>
+          </Panel>
         )}
-        {ready && (
-          <View style={s.controls}>
-            {problem ? <Button label={busy ? 'Reading the car' : 'Use a photo'} onPress={() => { if (!busy) void usePhoto(); }} /> : <Pressable role="button" onPress={usePhoto} disabled={busy} style={s.side}><T kind="small" style={s.sideText}>Use a photo</T></Pressable>}
-            {!problem && (
-              <Pressable role="button" aria-label="Hold to scan" onPressIn={press} onPressOut={release} disabled={busy || !live} style={[s.ring, (busy || !live) && { opacity: 0.55 }]}>
-                <Animated.View style={[s.ringFill, { transform: [{ scale: fill.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }) }] }]} />
-                <T style={s.ringText}>{busy ? 'Wait' : 'Hold'}</T>
-              </Pressable>
-            )}
-            {!problem && <View style={s.side} />}
+        {ready && (problem ? (
+          <Button label={busy ? 'WAiNKing it' : 'Use a photo'} onPress={() => { if (!busy) void usePhoto(); }} />
+        ) : (
+          <View style={s.dock}>
+            <View style={s.wing}><Prompt label="Use a photo" glyph="camera" flip onPress={usePhoto} disabled={active} /></View>
+            <Pressable role="button" aria-label="Hold to scan" onPressIn={press} onPressOut={release} aria-disabled={busy || !live}
+              style={[s.dial, s.push, phase === 'holding' && { transform: [{ scale: 1.08 }] }, !live && { opacity: 0.5 }]}>
+              <Ring size={104} value={phase === 'holding' ? 1 : 0} spin={busy} ms={phase === 'holding' ? HOLD_MS : 150} />
+              <View style={s.dialCentre}><Logo size={62} wink={busy} /></View>
+            </Pressable>
+            <View style={s.wing} aria-hidden>
+              <T kind="label" style={[s.shadow, { textTransform: 'none' }]}>WAiNK IT</T>
+              <T kind="small" style={[s.shadow, { color: color.white }]}>{busy ? 'Hang on' : 'Press and hold'}</T>
+            </View>
           </View>
-        )}
+        ))}
       </View>
     </View>
   );
 }
 
-const arm = 34;
-const line = 4;
+/** Teal to blue to magenta paint that flows across the car, with a bright glint. The car's own shading shows through. */
+function Shine({ side, mask }: { side: number; mask: string }) {
+  const cut = { maskImage: `url(${mask})`, WebkitMaskImage: `url(${mask})`, maskSize: '100% 100%', WebkitMaskSize: '100% 100%' };
+  return (
+    <View testID="shine" style={{ position: 'absolute', top: 0, width: side, height: side }}>
+      <View style={[s.paint, web({ ...cut, opacity: 0.58 })]} />
+      <View style={[s.glint, web(cut)]} />
+    </View>
+  );
+}
+
+const arm = 30;
+const line = 3;
 const s = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: color.greenDeep, overflow: 'hidden' },
-  top: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
-  brand: { color: color.cream, backgroundColor: 'rgba(8,40,35,0.8)', paddingHorizontal: 14, paddingTop: 4, borderRadius: 6 },
+  fill: { flex: 1, backgroundColor: color.night, overflow: 'hidden' },
+  feed: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, ...web({ transition: 'filter 350ms', filter: 'none' }) },
+  feedScan: web({ filter: 'saturate(0.25) brightness(1.12) contrast(1.05)' }),
+  top: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
+  shadow: web({ textShadow: `0 0 4px ${color.outline}, 0 1px 3px ${color.outline}` }) as TextStyle,
   centre: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   guide: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  corner: { position: 'absolute', width: arm, height: arm, borderColor: color.marigold },
-  tl: { top: 0, left: 0, borderTopWidth: line, borderLeftWidth: line },
-  tr: { top: 0, right: 0, borderTopWidth: line, borderRightWidth: line },
-  bl: { bottom: 0, left: 0, borderBottomWidth: line, borderLeftWidth: line },
-  br: { bottom: 0, right: 0, borderBottomWidth: line, borderRightWidth: line },
-  sweep: { position: 'absolute', left: 0, right: 0, height: 3, backgroundColor: color.marigold },
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', gap: 12, paddingHorizontal: 20 },
-  hint: { color: color.cream, backgroundColor: 'rgba(8,40,35,0.85)', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 6, textAlign: 'center', maxWidth: 420, overflow: 'hidden' },
-  load: { width: '100%', maxWidth: 420, backgroundColor: 'rgba(8,40,35,0.9)', borderRadius: 8, padding: 14, gap: 8 },
-  track: { height: 8, borderRadius: 4, backgroundColor: color.greenLine, overflow: 'hidden' },
-  bar: { height: 8, backgroundColor: color.marigold },
-  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
-  side: { width: 108, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  sideText: { color: color.cream, backgroundColor: 'rgba(8,40,35,0.85)', paddingHorizontal: 10, paddingVertical: 10, borderRadius: 6, overflow: 'hidden' },
-  ring: { width: 92, height: 92, borderRadius: 46, borderWidth: 4, borderColor: color.cream, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(8,40,35,0.5)' },
-  ringFill: { position: 'absolute', width: 78, height: 78, borderRadius: 39, backgroundColor: color.vermilion },
-  ringText: { color: '#fff', fontWeight: '700' },
+  frame: web({ transition: 'transform 350ms cubic-bezier(0.2, 0.9, 0.3, 1.2)' }),
+  frameLocked: { transform: [{ scale: 0.93 }] },
+  corner: { position: 'absolute', width: arm, height: arm, borderColor: color.white, ...web({ transition: 'border-color 200ms', filter: `drop-shadow(0 0 1px ${color.outline})` }) },
+  tl: { top: 0, left: 0, borderTopWidth: line, borderLeftWidth: line, borderTopLeftRadius: 5 },
+  tr: { top: 0, right: 0, borderTopWidth: line, borderRightWidth: line, borderTopRightRadius: 5 },
+  bl: { bottom: 0, left: 0, borderBottomWidth: line, borderLeftWidth: line, borderBottomLeftRadius: 5 },
+  br: { bottom: 0, right: 0, borderBottomWidth: line, borderRightWidth: line, borderBottomRightRadius: 5 },
+  paint: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    ...web({
+      backgroundImage: 'linear-gradient(155deg, #0FA7B8, #2B5BE8 20%, #7A2BD6 36%, #F02FA8 50%, #7A2BD6 64%, #2B5BE8 80%, #0FA7B8)',
+      backgroundSize: '100% 300%',
+      animationKeyframes: [{ from: { backgroundPosition: '0 100%' }, to: { backgroundPosition: '0 0' } }],
+      animationDuration: '1900ms', animationIterationCount: 'infinite', animationTimingFunction: 'linear', animationDirection: 'alternate',
+    }),
+  },
+  glint: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    ...web({
+      mixBlendMode: 'screen',
+      backgroundImage: 'linear-gradient(110deg, transparent 42%, rgba(120,235,255,0.55) 47%, rgba(255,255,255,0.9) 50%, rgba(255,140,215,0.55) 53%, transparent 58%)',
+      backgroundSize: '300% 100%', backgroundRepeat: 'no-repeat',
+      animationKeyframes: [{ from: { backgroundPosition: '100% 0' }, to: { backgroundPosition: '0% 0' } }],
+      animationDuration: '1100ms', animationIterationCount: 'infinite', animationTimingFunction: 'ease-in-out',
+    }),
+  },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', gap: 12, paddingHorizontal: 14 },
+  dock: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, width: '100%', maxWidth: 460 },
+  wing: { flex: 1 },
+  dial: { width: 104, height: 104, alignItems: 'center', justifyContent: 'center' },
+  push: web({ transition: 'transform 200ms' }),
+  dialCentre: { position: 'absolute' },
 });

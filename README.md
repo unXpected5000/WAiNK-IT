@@ -14,7 +14,7 @@ garage/collection log.
 
 The app is a static website, so it opens in Safari on iPhone, Chrome on
 Android, or any modern browser with a camera. No install, account or key.
-It needs iOS 16.4 or newer. The first visit downloads about 81 MB; after that it works offline.
+It needs iOS 16.4 or newer. The first visit downloads about 85 MB; after that it works offline.
 
 To publish:
 
@@ -45,9 +45,12 @@ Cameras work on `localhost` and HTTPS only. Use `npm run build`, not
 
 Title chosen by the owner: **WAiNK-IT** (repo: `waink-it`).
 WAiNK, GTA and all related names/art belong to Rockstar Games / Take-Two.
-For this **private repo / personal use** the WAiNK-IT title is fine, with
-original UI/art only. A **public release would need a rename** away from
-Rockstar's WAiNK (and no Rockstar art/UI/sounds ever). See `docs/RESEARCH.md`.
+On 2026-12-26 the owner chose to keep the title for the public link too. The
+look is inspired by the in-game app, but the logo, icons and code are original
+and the fonts (Barlow Condensed, Figtree) are openly licensed. The risk stays:
+Rockstar / Take-Two could object to the name or the resemblance and have the
+site taken down. Changing `expo.name` in `app.json` renames the app. An app
+store listing would still need a rename. See `docs/RESEARCH.md`.
 
 ## Core rules
 

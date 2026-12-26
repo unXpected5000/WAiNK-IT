@@ -12,6 +12,24 @@ const byId = new Map(catalogue.models.map((m) => [m.id, m]));
 export const findModel = (id: string): CarModel | undefined => byId.get(id);
 export const fullName = (m: CarModel) => `${m.make} ${m.model}`;
 
+export type Stat = 'ps' | 'nm' | 'kmpl' | 'range';
+const mean = (n: number[]) => n.reduce((a, b) => a + b, 0) / n.length;
+
+/** Where a value sits between nothing and the best in the catalogue, and where the average car sits (both 0..1). */
+export function standing(stat: Stat, value: number): { share: number; average: number } {
+  const each = catalogue.models.map((m) => m.variants.map((v) => v[stat]).filter((n): n is number => !!n)).filter((n) => n.length).map(mean);
+  // A handful of supercars would flatten everyone else, so the bar tops out at the 95th percentile.
+  const top = each.sort((a, b) => a - b)[Math.floor(each.length * 0.95)]!;
+  return { share: Math.min(1, value / top), average: Math.min(1, mean(each) / top) };
+}
+
+/** Collection progress within one body type. */
+export function bodyCount(body: string | undefined, ids: string[]): { body: string; have: number; of: number } | null {
+  if (!body) return null;
+  const same = new Set(catalogue.models.filter((m) => m.body === body).map((m) => m.id));
+  return { body, have: new Set(ids.filter((id) => same.has(id))).size, of: same.size };
+}
+
 const plain = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 

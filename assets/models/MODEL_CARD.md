@@ -8,6 +8,7 @@ All models run in the browser through ONNX Runtime Web (WebAssembly, one thread)
 | `labels.bin`, `labels.json` | Text embeddings for our 331 catalogue models, plus "is it a car" prompts | `ml/build_labels.py` | Ours | n/a |
 | `plate-yolov9t-256.onnx` (8 MB) | Number plate finder, used only to blur | [open-image-models](https://github.com/ankandrew/open-image-models) | MIT | 256x256 letterboxed, 0..1 |
 | `face-ultraface-320.onnx` (1 MB) | Face finder, used only to blur | [Ultra-Light-Fast-Generic-Face-Detector-1MB](https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB) RFB-320 | MIT | 320x240, (v-127)/128 |
+| `outline-lraspp-320.onnx` (3.5 MB) | Car silhouette, used only for the scan effect | torchvision [LR-ASPP MobileNetV3](https://pytorch.org/vision/stable/models/lraspp.html), `COCO_WITH_VOC_LABELS_V1`, via `ml/export_outline.py` | BSD 3-Clause | 320x320 RGB, ImageNet mean/std |
 
 The model file is split into parts so a dropped mobile download retries one part, not all 57 MB.
 
@@ -49,4 +50,5 @@ Next step: measure on the owner's own street photos.
 | ViT-B/16, 4-bit (shipped) | 81% top 1, 91% top 3 under the looser comparison setup |
 | ViT-B/32, 8-bit | 70% top 1, 87% top 3 at 96 MB |
 | TinyCLIP 40M/32, 8-bit | 56% top 1, 76% top 3 |
+| U²-Netp for the outline | Cleaner edge, but about 1.6 s per frame in the browser against 0.13 s for LR-ASPP |
 | Badge OCR (tesseract.js) | Read a model badge correctly in 4 of 181 photos; not worth the download |

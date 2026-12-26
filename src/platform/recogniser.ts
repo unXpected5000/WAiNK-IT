@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Box, Reading } from '../lib/ml/decode.ts';
 import type { FromWorker, ToWorker } from '../lib/ml/protocol.ts';
-import { modelInputs } from './photo.ts';
+import { maskUrl, modelInputs, outlineInput } from './photo.ts';
 
 export type EngineState =
   | { status: 'loading'; loaded: number; total: number }
@@ -12,6 +12,7 @@ let state: EngineState = { status: 'loading', loaded: 0, total: 0 };
 let worker: Worker | null = null;
 let nextId = 1;
 const listeners = new Set<() => void>();
+const tracing = new Map<number, (url: string | null) => void>();
 const waiting = new Map<number, { ok(r: { reading: Reading; hide: Box[] }): void; no(e: Error): void }>();
 
 function set(next: EngineState) {
@@ -23,6 +24,8 @@ export function startEngine() {
   worker?.terminate();
   waiting.forEach((w) => w.no(new Error('Scanner restarted')));
   waiting.clear();
+  tracing.forEach((done) => done(null));
+  tracing.clear();
   set({ status: 'loading', loaded: 0, total: 0 });
   const base = new URL('./', document.baseURI).href;
   const w = new Worker(`${base}ml-worker.js`);
@@ -32,7 +35,10 @@ export function startEngine() {
     if (data.type === 'progress') set({ status: 'loading', loaded: data.loaded, total: data.total });
     else if (data.type === 'ready') set({ status: 'ready' });
     else if (data.type === 'load-error') set({ status: 'failed', message: data.message });
-    else {
+    else if (data.type === 'outline') {
+      tracing.get(data.id)?.(data.mask && maskUrl(data.mask));
+      tracing.delete(data.id);
+    } else {
       const job = waiting.get(data.id);
       waiting.delete(data.id);
       if (data.type === 'result') job?.ok(data);
@@ -52,12 +58,25 @@ export function useEngine(): EngineState {
   );
 }
 
-export function recognise(photo: HTMLCanvasElement): Promise<{ reading: Reading; hide: Box[] }> {
+/** Finds the car's silhouette in a live frame, as a CSS mask image. */
+export function outline(photo: HTMLCanvasElement): Promise<string | null> {
+  const w = worker;
+  if (!w) return Promise.resolve(null);
+  const input = outlineInput(photo);
+  const id = nextId++;
+  return new Promise((done) => {
+    tracing.set(id, done);
+    w.postMessage({ type: 'outline', id, outline: input } satisfies ToWorker, [input.buffer]);
+  });
+}
+
+export function recognise(photo: HTMLCanvasElement, onOutline: (url: string | null) => void): Promise<{ reading: Reading; hide: Box[] }> {
   const input = modelInputs(photo);
   const id = nextId++;
   return new Promise((ok, no) => {
     if (!worker) return no(new Error('Scanner is not running'));
     waiting.set(id, { ok, no });
-    worker.postMessage({ type: 'scan', id, ...input } satisfies ToWorker, [input.classifier.buffer, input.plates.buffer, input.faces.buffer]);
+    tracing.set(id, onOutline);
+    worker.postMessage({ type: 'scan', id, ...input } satisfies ToWorker, [input.outline.buffer, input.classifier.buffer, input.plates.buffer, input.faces.buffer]);
   });
 }

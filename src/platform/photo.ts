@@ -1,6 +1,6 @@
 // Canvas work: cropping, model inputs and blurring. Web only; a native build would replace src/platform.
 import { letterbox, type Box } from '../lib/ml/decode.ts';
-import { CLASSIFIER_SIZE, FACE_H, FACE_W, PLATE_SIZE } from '../lib/ml/protocol.ts';
+import { CLASSIFIER_SIZE, FACE_H, FACE_W, OUTLINE_SIZE, PLATE_SIZE } from '../lib/ml/protocol.ts';
 
 const MAX_PHOTO = 1024;
 
@@ -46,6 +46,20 @@ export function grab(src: CanvasImageSource, x: number, y: number, w: number, h:
 const MEAN = [0.48145466, 0.4578275, 0.40821073];
 const STD = [0.26862954, 0.26130258, 0.27577711];
 
+const OUT_MEAN = [0.485, 0.456, 0.406];
+const OUT_STD = [0.229, 0.224, 0.225];
+export const outlineInput = (photo: HTMLCanvasElement) =>
+  planar(shrink(photo, OUTLINE_SIZE, OUTLINE_SIZE), (v, k) => (v / 255 - OUT_MEAN[k]!) / OUT_STD[k]!);
+
+/** A mask image CSS can use: opaque where the car is. */
+export function maskUrl(mask: Uint8Array): string {
+  const [c, g] = canvas(OUTLINE_SIZE, OUTLINE_SIZE);
+  const img = g.createImageData(OUTLINE_SIZE, OUTLINE_SIZE);
+  for (let i = 0; i < mask.length; i++) img.data[i * 4 + 3] = mask[i]!;
+  g.putImageData(img, 0, 0);
+  return c.toDataURL();
+}
+
 export function modelInputs(photo: HTMLCanvasElement) {
   const { width, height } = photo;
   const s = Math.min(width, height);
@@ -59,6 +73,7 @@ export function modelInputs(photo: HTMLCanvasElement) {
   bg.drawImage(shrink(photo, width * r, height * r), dx, dy);
 
   return {
+    outline: outlineInput(photo),
     classifier: planar(shrink(square, CLASSIFIER_SIZE, CLASSIFIER_SIZE), (v, k) => (v / 255 - MEAN[k]!) / STD[k]!),
     plates: planar(boxed, (v) => v / 255),
     faces: planar(shrink(photo, FACE_W, FACE_H), (v) => (v - 127) / 128),

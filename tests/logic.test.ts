@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { catalogue, findModel, searchModels, variantsByFuel } from '../src/lib/catalogue.ts';
+import { bodyCount, catalogue, findModel, searchModels, standing, variantsByFuel } from '../src/lib/catalogue.ts';
 import { inr, mileage, modelYears, onRoadEstimate, usedEstimate, usedShare } from '../src/lib/estimate.ts';
-import { certainty, classify, decodeFaces, decodePlates, pad, type Labels } from '../src/lib/ml/decode.ts';
+import { certainty, classify, decodeFaces, decodePlates, pad, refineOutline, type Labels } from '../src/lib/ml/decode.ts';
 import { points, streak } from '../src/lib/progress.ts';
 
 test('on-road range contains the source dataset Maharashtra examples', () => {
@@ -74,6 +74,30 @@ test('classifier ranks, and rejects things that are not cars', () => {
   const dog = classify(new Float32Array([0, 1]), m, labels);
   assert.equal(dog.isCar, false);
   assert.equal(dog.looksLike, 'a dog');
+});
+
+test('stat bars stay on the bar and rise with the value', () => {
+  const weak = standing('ps', 67), strong = standing('ps', 5000);
+  assert.ok(weak.share > 0 && weak.share < weak.average && weak.average < 1);
+  assert.equal(strong.share, 1);
+});
+
+test('body counter counts each model once and only its own type', () => {
+  const c = bodyCount('Hatchback', ['maruti-suzuki-swift', 'maruti-suzuki-swift', 'hyundai-creta'])!;
+  assert.equal(c.have, 1);
+  assert.ok(c.of > 10);
+  assert.equal(bodyCount(undefined, []), null);
+});
+
+test('outline snaps to the edge in the photo, or gives up when there is no car', () => {
+  // A bright car fills x < 32; the rough mask is blurry around that edge.
+  const n = 64;
+  const light = Float32Array.from({ length: n * n }, (_, i) => (i % n < 32 ? 0.9 : 0.1));
+  const rough = Float32Array.from({ length: n * n }, (_, i) => Math.min(1, Math.max(0, (40 - (i % n)) / 16)));
+  const row = [...refineOutline(rough, light, n)!].slice(32 * n, 33 * n);
+  assert.ok(row[10]! > 250 && row[29]! > 200, 'inside is solid');
+  assert.ok(row[34]! < 60 && row[60] === 0, 'outside is clear');
+  assert.equal(refineOutline(rough.map((v) => v * 0.1), light, n), null);
 });
 
 test('certainty bands', () => assert.deepEqual([0.9, 0.7, 0.3].map(certainty), ['strong', 'likely', 'unsure']));

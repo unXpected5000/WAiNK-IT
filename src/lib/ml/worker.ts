@@ -1,7 +1,7 @@
 // Runs all three models off the main thread. Photos arrive as pixels and never leave the device.
 import * as ort from 'onnxruntime-web/wasm';
-import { classify, decodeFaces, decodePlates, pad, type Labels } from './decode.ts';
-import { CLASSIFIER_SIZE, FACE_H, FACE_W, PLATE_SIZE, type FromWorker, type Manifest, type ToWorker } from './protocol.ts';
+import { classify, decodeFaces, decodePlates, pad, refineOutline, type Labels } from './decode.ts';
+import { CLASSIFIER_SIZE, FACE_H, FACE_W, OUTLINE_SIZE, PLATE_SIZE, type FromWorker, type Manifest, type ToWorker } from './protocol.ts';
 
 const post = (m: FromWorker) => (self as unknown as { postMessage(m: FromWorker): void }).postMessage(m);
 
@@ -9,6 +9,7 @@ let engine: {
   clip: ort.InferenceSession;
   plates: ort.InferenceSession;
   faces: ort.InferenceSession;
+  outline: ort.InferenceSession;
   labels: Labels;
   matrix: Int8Array;
 } | null = null;
@@ -75,6 +76,7 @@ async function load(base: string) {
   const matrix = new Int8Array((await get('labels.bin')).buffer as ArrayBuffer);
   const plates = await ort.InferenceSession.create(await get('plate-yolov9t-256.onnx'));
   const faces = await ort.InferenceSession.create(await get('face-ultraface-320.onnx'), { logSeverityLevel: 3 });
+  const outline = await ort.InferenceSession.create(await get('outline-lraspp-320.onnx'));
 
   const { bytes, parts } = await json<{ bytes: number; parts: string[] }>('clip-b16-q4.json');
   let model: Uint8Array | null = new Uint8Array(bytes);
@@ -86,12 +88,25 @@ async function load(base: string) {
   }
   const clip = await ort.InferenceSession.create(model);
   model = null;
-  engine = { clip, plates, faces, labels, matrix };
+  engine = { clip, plates, faces, outline, labels, matrix };
+}
+
+const tensor = (d: Float32Array, h: number, w: number) => new ort.Tensor('float32', d, [1, 3, h, w]);
+
+/** The car's silhouette, for the scan effect only. */
+async function trace(id: number, input: Float32Array) {
+  if (!engine) throw new Error('Scanner is not loaded yet');
+  const { mask } = await engine.outline.run({ image: tensor(input, OUTLINE_SIZE, OUTLINE_SIZE) });
+  // Undo the input normalisation to get brightness back.
+  const n = OUTLINE_SIZE * OUTLINE_SIZE;
+  const light = new Float32Array(n);
+  for (let i = 0; i < n; i++) light[i] = (input[i]! * 0.229 + input[n + i]! * 0.224 + input[2 * n + i]! * 0.225 + 1.347) / 3;
+  post({ type: 'outline', id, mask: refineOutline(mask!.data as Float32Array, light, OUTLINE_SIZE) });
 }
 
 async function scan(m: Extract<ToWorker, { type: 'scan' }>) {
   if (!engine) throw new Error('Scanner is not loaded yet');
-  const tensor = (d: Float32Array, h: number, w: number) => new ort.Tensor('float32', d, [1, 3, h, w]);
+  await trace(m.id, m.outline).catch(() => undefined); // decoration must never fail a scan
   const embed = await engine.clip.run({ pixel_values: tensor(m.classifier, CLASSIFIER_SIZE, CLASSIFIER_SIZE) });
   const reading = classify(embed.embed!.data as Float32Array, engine.matrix, engine.labels);
   const plates = await engine.plates.run({ images: tensor(m.plates, PLATE_SIZE, PLATE_SIZE) });
@@ -104,8 +119,11 @@ async function scan(m: Extract<ToWorker, { type: 'scan' }>) {
 }
 
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+// One job at a time: the runtime is single-threaded.
+let queue: Promise<void> = Promise.resolve();
 self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.type === 'load') load(m.base).then(() => post({ type: 'ready' }), (err) => post({ type: 'load-error', message: text(err) }));
-  else scan(m).catch((err) => post({ type: 'scan-error', id: m.id, message: text(err) }));
+  else if (m.type === 'outline') queue = queue.then(() => trace(m.id, m.outline)).catch(() => post({ type: 'outline', id: m.id, mask: null }));
+  else queue = queue.then(() => scan(m)).catch((err) => post({ type: 'scan-error', id: m.id, message: text(err) }));
 };

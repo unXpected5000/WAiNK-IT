@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { catalogue, variantsByFuel } from '../../lib/catalogue';
+import { catalogue, standing, variantsByFuel, type Stat } from '../../lib/catalogue';
 import { inr, inrRange, mileage, modelYears, onRoadEstimate, priceSpan, usedEstimate, type Range } from '../../lib/estimate';
 import type { CarModel, Variant } from '../../lib/types';
-import { T, TierBadge } from '../../ui/kit';
-import { color } from '../../ui/theme';
+import type { GlyphName } from '../../ui/art';
+import { CarHeader, Panel, Prompt, Row, StatBar, T } from '../../ui/kit';
+import { color, tierColor, web } from '../../ui/theme';
 
 const now = new Date().getFullYear();
 const cap = (t: string) => (t === 'cng' ? 'CNG' : t[0]!.toUpperCase() + t.slice(1));
@@ -20,41 +21,91 @@ export function CarDetails({ car, variant, year, onVariant, onYear }: { car: Car
   const roads = priced.map((v) => onRoadEstimate(v.price!, v.fuel));
   const road: Range | null = roads.length ? [Math.min(...roads.map((r) => r[0])), Math.max(...roads.map((r) => r[1]))] : null;
   const used = year ? usedEstimate(car, year, now, chosen) : null;
-  const generation = year ? car.generations?.filter(([, a, b]) => year >= a && year <= (b ?? now)) : car.generations;
+  const generation = year ? car.generations?.filter(([, a, b]) => year >= a && year <= (b ?? now)) : undefined;
+  const fuels = chosen ? [chosen.fuel] : [...new Set(car.variants.map((v) => v.fuel))];
+  const fuelText = fuels.filter(Boolean).map((f) => cap(f!)).join(' / ');
+  const spec = (f: (v: Variant) => number | undefined, unit: string) => {
+    const r = priceSpan(pool.map(f));
+    return r ? `${r[0] === r[1] ? r[0] : `${r[0]}–${r[1]}`} ${unit}` : null;
+  };
+  const claimed = chosen
+    ? mileage(chosen)
+    : spec((v) => v.kmpl, 'kmpl') ?? spec((v) => v.kmkg, 'km/kg') ?? spec((v) => v.range, 'km range');
+  const boxes = [...new Set(pool.map((v) => v.gearbox).filter(Boolean))].join(' / ');
+  const sold = car.years ?? (car.generations?.length ? [car.generations[0]![1], car.generations.at(-1)![2]] : null);
+
+  type Line = { label: string; value: string | null; glyph: GlyphName; tint?: string };
+  const stats = ([['Power', 'ps', 'PS'], ['Torque', 'nm', 'Nm'], ['Mileage', 'kmpl', 'kmpl'], ['Range', 'range', 'km']] as [string, Stat, string][]).flatMap(([label, key, unit]) => {
+    const best = priceSpan(pool.map((v) => v[key]))?.[1];
+    return best ? [{ label, value: spec((v) => v[key], unit)!, ...standing(key, best) }] : [];
+  });
+  const pages: { name: string; lines: Line[] }[] = [
+    { name: 'Identity', lines: [
+      { label: 'Rarity', value: car.tier, glyph: 'tier', tint: tierColor[car.tier] },
+      { label: 'Fuel', value: fuelText || null, glyph: 'fuel' },
+      { label: 'Body', value: car.body ?? null, glyph: 'body' },
+      { label: year ? 'Year' : 'Sold', value: year ? `${year}${generation?.[0] ? ` (${generation.map(([n]) => n).join(', ')})` : ''}` : sold ? `${sold[0]}–${sold[1] ?? 'now'}` : 'Now', glyph: 'year' },
+    ] },
+    { name: 'Value, estimated', lines: [
+      { label: 'New', value: span ? inrRange(span) : car.current ? 'Not published' : car.years?.[1] ? 'No longer sold' : null, glyph: 'price', tint: color.pink },
+      { label: 'On-road MH', value: road && inrRange(road), glyph: 'road', tint: color.pink },
+      { label: year ? `Used ${year}` : 'Used', value: used ? inrRange(used) : span ? 'Set year' : null, glyph: 'used', tint: color.pink },
+      { label: 'Variants', value: car.variants.length ? (chosen ? chosen.name : `${car.variants.length} possible`) : null, glyph: 'gears', tint: color.pink },
+    ] },
+    { name: 'Specs', lines: [
+      ...(stats.length ? [] : [{ label: 'Power', value: null, glyph: 'power' } as Line]),
+      ...(claimed && !stats.some((x) => x.label === 'Mileage' || x.label === 'Range') ? [{ label: 'Mileage', value: claimed, glyph: 'gauge' } as Line] : []),
+      { label: 'Gearbox', value: boxes || null, glyph: 'gears' },
+      { label: 'Seats', value: spec((v) => v.seats, ''), glyph: 'seats' },
+    ] },
+  ];
+  const [page, setPage] = useState(0);
+  const turn = (by: number) => setPage((p) => (p + by + pages.length) % pages.length);
+  const touchX = useRef<number | null>(null);
 
   return (
-    <View style={{ gap: 18 }}>
-      <View style={{ gap: 8 }}>
-        <T style={{ color: color.inkSoft }}>{car.make}</T>
-        <T kind="title" heading>{car.model}</T>
-        <View style={s.wrap}>
-          <TierBadge tier={car.tier} />
-          {[car.body, ...car.tags].filter(Boolean).map((t) => <T key={t} kind="small" style={s.tag}>{t}</T>)}
+    <View style={{ gap: 14 }}>
+      <View style={s.pager}>
+        <T kind="label" style={{ flex: 1, color: color.dim }}>{pages[page]!.name}</T>
+        <View role="tablist" style={{ flexDirection: 'row' }}>
+          {pages.map((p, i) => (
+            <Pressable key={p.name} role="tab" aria-label={p.name} aria-selected={i === page} onPress={() => setPage(i)} style={s.dotHit}>
+              <View style={[s.dot, i === page && s.dotOn]} />
+            </Pressable>
+          ))}
+        </View>
+        <Prompt label="Next" glyph="next" onPress={() => turn(1)} />
+      </View>
+      <View style={s.card}
+        onTouchStart={(e) => { touchX.current = e.nativeEvent.touches[0]?.pageX ?? null; }}
+        onTouchEnd={(e) => {
+          const from = touchX.current, to = e.nativeEvent.changedTouches[0]?.pageX;
+          touchX.current = null;
+          if (from !== null && to !== undefined && Math.abs(to - from) > 50) turn(to < from ? 1 : -1);
+        }}>
+        <CarHeader make={car.make} model={car.model} />
+        <View key={page} style={{ paddingHorizontal: 16 }}>
+          {page === 2 && stats.map((x, i) => <StatBar key={x.label} index={i} {...x} />)}
+          {page === 2 && stats.length > 0 && <T kind="small" style={{ paddingBottom: 8 }}>The tick marks the average car.</T>}
+          {pages[page]!.lines.map((l, i) => <Row key={l.label} index={i} label={l.label} value={l.value ?? 'Not known'} muted={!l.value} glyph={l.glyph} tint={l.tint} />)}
         </View>
       </View>
 
-      <View style={s.rows}>
-        <Row label="New, ex-showroom" value={span ? inrRange(span) : car.current ? 'Maker does not publish it' : car.years?.[1] ? 'No longer sold new' : 'Not in our price data'} />
-        {road && <Row label="On-road in Maharashtra, estimate" value={inrRange(road)} />}
-        <Row label={year ? `Used ${year} model, estimate` : 'Used, estimate'} value={used ? inrRange(used) : !span ? 'No price data to work from' : 'Set the year below'} />
-        <Row label="Sold in India, approximate" value={generation?.length ? generation.map(([n, a, b]) => `${n} ${a}–${b ?? 'now'}`).join('\n') : car.years ? `${car.years[0]}–${car.years[1] ?? 'now'}` : 'Current model'} />
-      </View>
+      {car.tags.length > 0 && <View style={s.wrap}>{car.tags.map((t) => <T key={t} kind="label" style={s.tag}>{t}</T>)}</View>}
 
-      <View style={{ gap: 8 }}>
-        <T kind="head" heading>Model year</T>
+      <Panel title="Set the year">
         <T kind="small">A photo cannot prove the year. Pick it if you know it.</T>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {modelYears(car, now).map((y) => (
             <Pressable key={y} role="button" aria-pressed={y === year} onPress={() => onYear(y === year ? undefined : y)} style={[s.year, y === year && s.on]}>
-              <T>{y}</T>
+              <T kind="label" style={y === year && s.onText}>{y}</T>
             </Pressable>
           ))}
         </ScrollView>
-      </View>
+      </Panel>
 
       {groups.length > 0 && (
-        <View style={{ gap: 8 }}>
-          <T kind="head" heading>Possible variants</T>
+        <Panel title="Possible variants">
           <T kind="small">Tap the one you know it is. Fuel and trim are rarely visible from outside.</T>
           {groups.map(([fuel, list]) => {
             const m = priceSpan(list.map((v) => v.price));
@@ -63,21 +114,21 @@ export function CarDetails({ car, variant, year, onVariant, onYear }: { car: Car
               <View key={fuel} style={s.group}>
                 <Pressable role="button" aria-expanded={expanded} onPress={() => setOpen(expanded ? null : fuel)} style={s.groupHead}>
                   <View style={{ flex: 1 }}>
-                    <T style={{ fontWeight: '600' }}>{cap(fuel)}</T>
+                    <T kind="label">{cap(fuel)}</T>
                     <T kind="small">{list.length} variant{list.length > 1 ? 's' : ''}{m ? `, ${inrRange(m)}` : ''}</T>
                   </View>
-                  <T style={{ fontWeight: '600' }}>{expanded ? 'Hide' : 'Show'}</T>
+                  <T kind="label" style={{ color: color.pink }}>{expanded ? 'Hide' : 'Show'}</T>
                 </Pressable>
                 {expanded && list.map((v, i) => (
                   <Pressable key={`${v.name}${i}`} role="button" aria-pressed={v.name === variant} onPress={() => onVariant(v.name === variant ? undefined : v.name)} style={[s.variant, v.name === variant && s.on]}>
-                    <T style={{ flex: 1 }}>{v.name}{v.gearbox ? ` (${v.gearbox})` : ''}</T>
-                    <T>{v.price ? inr(v.price) : 'No price'}</T>
+                    <T style={[{ flex: 1 }, v.name === variant && s.onText]}>{v.name}{v.gearbox ? ` (${v.gearbox})` : ''}</T>
+                    <T style={v.name === variant && s.onText}>{v.price ? inr(v.price) : 'No price'}</T>
                   </Pressable>
                 ))}
               </View>
             );
           })}
-        </View>
+        </Panel>
       )}
 
       {chosen && <Specs v={chosen} />}
@@ -100,30 +151,24 @@ function Specs({ v }: { v: Variant }) {
     ['Price applies to', v.region],
   ];
   return (
-    <View style={{ gap: 4 }}>
-      <T kind="head" heading>{v.name}</T>
-      <View style={s.rows}>{rows.filter(([, x]) => x).map(([k, x]) => <Row key={k} label={k} value={x!} />)}</View>
-    </View>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={s.row}>
-      <T kind="small" style={{ flex: 1 }}>{label}</T>
-      <T style={{ flex: 1.2, textAlign: 'right', fontWeight: '600' }}>{value}</T>
-    </View>
+    <Panel title={v.name}>
+      <View style={{ marginVertical: -12 }}>{rows.filter(([, x]) => x).map(([k, x], i) => <Row key={k} index={i} label={k} value={x!} />)}</View>
+    </Panel>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  tag: { borderWidth: 1, borderColor: color.creamDim, borderRadius: 4, paddingHorizontal: 8, paddingVertical: 3 },
-  rows: { borderTopWidth: 1, borderColor: color.creamDim },
-  row: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderColor: color.creamDim, alignItems: 'baseline' },
-  year: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 6, borderWidth: 1, borderColor: color.creamDim },
-  on: { backgroundColor: color.marigold, borderColor: color.marigold },
-  group: { borderWidth: 1, borderColor: color.creamDim, borderRadius: 6, overflow: 'hidden' },
+  pager: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: -8 },
+  dotHit: { width: 28, height: 44, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 9, height: 9, borderRadius: 7, backgroundColor: 'rgba(255,255,255,0.45)', ...web({ transition: 'all 200ms' }) },
+  dotOn: { width: 14, height: 14, backgroundColor: color.white },
+  card: { backgroundColor: color.glass, borderRadius: 3, overflow: 'hidden', ...web({ backdropFilter: 'blur(14px)', touchAction: 'pan-y' }) },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tag: { backgroundColor: color.navy, borderRadius: 3, paddingHorizontal: 10, paddingVertical: 3, fontSize: 17 },
+  year: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.12)' },
+  on: { backgroundColor: color.pink },
+  onText: { color: color.outline },
+  group: { backgroundColor: 'rgba(18,18,31,0.45)', borderRadius: 3, overflow: 'hidden' },
   groupHead: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
-  variant: { flexDirection: 'row', gap: 12, padding: 12, minHeight: 44, borderTopWidth: 1, borderColor: color.creamDim },
+  variant: { flexDirection: 'row', gap: 12, padding: 12, minHeight: 44, borderTopWidth: 1, borderColor: color.line },
 });

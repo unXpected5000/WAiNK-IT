@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+*.log
+.DS_Store
+# local datasets / scraped images never enter the repo
+data/raw/
+*.tflite
+!assets/models/*.tflite
+.env*
